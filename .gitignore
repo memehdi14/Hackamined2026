@@ -1,0 +1,37 @@
+# ─── Python ───────────────────────────────────────────────
+__pycache__/
+*.py[cod]
+*.pyo
+*.egg-info/
+*.egg
+dist/
+build/
+backend/venv/
+backend/.env
+
+# ─── Node / Next.js ──────────────────────────────────────
+node_modules/
+frontend/.next/
+frontend/tsconfig.tsbuildinfo
+frontend/out/
+
+# ─── Runtime / Generated ─────────────────────────────────
+uploads/
+exports/
+previews/
+projects/
+
+# ─── OS / Editor ─────────────────────────────────────────
+.DS_Store
+Thumbs.db
+*.swp
+*.swo
+*~
+.vscode/
+
+# ─── Misc temp files ─────────────────────────────────────
+__pdf_extracted.txt
+backend/_comprehensive_test.py
+backend/_list_projects.py
+backend/_test_intent.py
+backend/_test_openai.py
