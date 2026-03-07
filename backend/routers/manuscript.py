@@ -28,7 +28,7 @@ POST  /api/manuscript/{project_id}/finalize               — build timeline.jso
 from __future__ import annotations
 from typing import List, Optional
 
-from fastapi import APIRouter, HTTPException, File, UploadFile
+from fastapi import APIRouter, HTTPException, File, UploadFile, BackgroundTasks
 from pydantic import BaseModel
 
 from models.manuscript import (
@@ -515,10 +515,10 @@ async def approve_visuals(project_id: str):
 # ─── Finalize → Enter Editor ─────────────────────────────────────────────────
 
 @router.post("/{project_id}/finalize")
-async def finalize(project_id: str):
+async def finalize(project_id: str, background_tasks: BackgroundTasks = None):
     """
-    Convert the fully approved pipeline into a timeline.json.
-    After this, the project opens in the standard video editor for further editing.
+    Convert the fully approved pipeline into a timeline.json,
+    then kick off video generation (images + TTS + render) in background.
     """
     pipeline = _get_pipeline(project_id)
 
@@ -551,11 +551,40 @@ async def finalize(project_id: str):
     pipeline.status = "complete"
     save_pipeline(project_id, pipeline)
 
+    # Kick off video generation in background (images + TTS + MoviePy render)
+    if background_tasks:
+        from services.visual_generation_service import generate_manuscript_video
+        background_tasks.add_task(generate_manuscript_video, project_id)
+
     return {
         "status": "complete",
-        "message": "Timeline built. Ready to edit.",
+        "message": "Timeline built — generating video in background.",
         "timeline_id": timeline.timeline_id,
         "total_duration": timeline.total_duration,
         "scene_count": len(timeline.scenes),
         "editor_url": f"/editor/{project_id}",
     }
+
+
+@router.post("/{project_id}/generate-video")
+async def generate_video_endpoint(project_id: str, background_tasks: BackgroundTasks = None):
+    """
+    Manually trigger video generation for a finalized manuscript pipeline.
+    Useful if the auto-generation after finalize didn't run or needs re-running.
+    """
+    from services.visual_generation_service import generate_manuscript_video
+    from services.auto_process_service import _set_status
+
+    pipeline = _get_pipeline(project_id)
+    if pipeline.status != "complete":
+        raise HTTPException(400, "Pipeline must be finalized before generating video")
+
+    if background_tasks:
+        background_tasks.add_task(generate_manuscript_video, project_id)
+        return {"status": "generating", "message": "Video generation started in background"}
+
+    # Fallback: run synchronously
+    video_path = await generate_manuscript_video(project_id)
+    if video_path:
+        return {"status": "done", "video_path": video_path}
+    raise HTTPException(500, "Video generation failed")

@@ -356,3 +356,9 @@ export async function finalizeManuscriptPipeline(
 ): Promise<ApiResult<{ status: string; editor_url: string; scene_count: number; total_duration: number }>> {
   return request(`/manuscript/${projectId}/finalize`, { method: "POST", body: "{}" });
 }
+
+export async function generateManuscriptVideo(
+  projectId: string,
+): Promise<ApiResult<{ status: string; message: string }>> {
+  return request(`/manuscript/${projectId}/generate-video`, { method: "POST", body: "{}" });
+}

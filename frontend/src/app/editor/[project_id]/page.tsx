@@ -64,12 +64,17 @@ export default function EditorPage() {
   const chatEndRef = useRef<HTMLDivElement>(null);
 
   /* Auto-poll processing status until done, then refresh timeline */
-  useEffect(() => {
+  const startPolling = useCallback((forceProcessing = false) => {
     if (!projectId) return;
+    // Clear any existing poll
+    if (pollRef.current) clearInterval(pollRef.current);
     let attempts = 0;
     let idleCount = 0;
-    const MAX = 90; // 3 min @ 2s
-    pollRef.current = setInterval(async () => {
+    const MAX = 120; // 4 min @ 2s
+    // Only show spinner immediately if caller knows we're processing
+    if (forceProcessing) setAutoProcessStatus("processing");
+
+    const tick = async () => {
       attempts++;
       if (attempts > MAX) {
         clearInterval(pollRef.current!);
@@ -94,7 +99,14 @@ export default function EditorPage() {
       // Stop polling if backend says idle for 3 consecutive checks
       if (s === "idle") { idleCount++; if (idleCount >= 3) clearInterval(pollRef.current!); }
       else { idleCount = 0; }
-    }, 2000);
+    };
+    // Check immediately, then every 2s
+    tick();
+    pollRef.current = setInterval(tick, 2000);
+  }, [projectId, fetchTimeline]);
+
+  useEffect(() => {
+    startPolling();
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
@@ -323,7 +335,11 @@ export default function EditorPage() {
       {/* Manuscript pipeline */}
       {leftMode === "manuscript" && projectId && (
         <div className="flex-1 min-h-0 overflow-y-auto">
-          <ManuscriptPipelinePanel projectId={projectId} onFinalize={fetchTimeline} />
+          <ManuscriptPipelinePanel projectId={projectId} onFinalize={() => {
+            fetchTimeline();
+            // Restart polling — finalize triggers background video generation
+            startPolling(true);
+          }} />
         </div>
       )}
 
@@ -530,12 +546,18 @@ export default function EditorPage() {
         />
       </div>
 
-      {/* Auto-processing overlay — shown while backend extracts audio + builds scenes */}
-      {autoProcessStatus === "processing" && (timeline?.scenes.length ?? 0) === 0 && (
+      {/* Auto-processing overlay — shown while backend processes */}
+      {autoProcessStatus === "processing" && (
         <div className="absolute inset-0 z-40 bg-stone-950/80 backdrop-blur-sm flex flex-col items-center justify-center gap-4">
           <div className="w-10 h-10 border-2 border-white/20 border-t-white rounded-full animate-spin" />
           <div className="text-center">
-            <p className="text-white font-semibold text-sm">Analysing your video…</p>
+            <p className="text-white font-semibold text-sm">
+              {autoProcessMsg?.toLowerCase().includes("pdf") || autoProcessMsg?.toLowerCase().includes("manuscript") || autoProcessMsg?.toLowerCase().includes("section")
+                ? "Processing manuscript…"
+                : autoProcessMsg?.toLowerCase().includes("visual") || autoProcessMsg?.toLowerCase().includes("narration") || autoProcessMsg?.toLowerCase().includes("assembl")
+                ? "Generating video…"
+                : "Analysing your video…"}
+            </p>
             <p className="text-white/60 text-xs mt-1">{autoProcessMsg || "Extracting audio & generating scenes"}</p>
           </div>
         </div>

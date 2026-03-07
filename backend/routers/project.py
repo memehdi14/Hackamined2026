@@ -158,9 +158,10 @@ async def _auto_start_pdf_pipeline(project_id: str, source_path: str, project_na
         _set_status(project_id, "error", f"PDF text extraction failed: {e}")
         return
 
+    # Text extracted successfully — now run manuscript sectioning AI
+    try:
         _set_status(project_id, "processing", "Running manuscript sectioning AI…")
 
-        # Run the manuscript pipeline Stage 1 (sectioning)
         from models.manuscript import ManuscriptPipeline
         from agents.manuscript_agent import run_manuscript_agent_safe
         from services.manuscript_service import save_pipeline

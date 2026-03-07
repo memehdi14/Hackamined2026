@@ -8,7 +8,7 @@
  * HITL at every stage: each AI-generated item is editable, re-rollable,
  * and requires explicit approval before advancing.
  */
-import { useState, useCallback } from "react";
+import { useState, useCallback, useEffect } from "react";
 import type {
   ManuscriptPipeline,
   ManuscriptSection,
@@ -63,7 +63,7 @@ function StageHeader({
             : "bg-surface-hover text-ink-muted border border-surface-border"
         }`}
       >
-        {done ? "✓" : stage}
+        {done ? <IconCheck className="w-2.5 h-2.5" /> : stage}
       </span>
       {label}
     </div>
@@ -108,7 +108,7 @@ function EditableText({
 function Spinner() {
   return (
     <svg
-      className="animate-spin h-4 w-4 text-ink-muted"
+      className="animate-spin h-3.5 w-3.5 shrink-0"
       fill="none"
       viewBox="0 0 24 24"
     >
@@ -125,6 +125,46 @@ function Spinner() {
         fill="currentColor"
         d="M4 12a8 8 0 018-8v8H4z"
       />
+    </svg>
+  );
+}
+
+function IconCheck({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2.5}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M5 13l4 4L19 7" />
+    </svg>
+  );
+}
+
+function IconRefresh({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 4v5h.582m15.356 2A8.001 8.001 0 004.582 9m0 0H9m11 11v-5h-.581m0 0a8.003 8.003 0 01-15.357-2m15.357 2H15" />
+    </svg>
+  );
+}
+
+function IconArrowRight({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M13 7l5 5m0 0l-5 5m5-5H6" />
+    </svg>
+  );
+}
+
+function IconImage({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M4 16l4.586-4.586a2 2 0 012.828 0L16 16m-2-2l1.586-1.586a2 2 0 012.828 0L20 14m-6-6h.01M6 20h12a2 2 0 002-2V6a2 2 0 00-2-2H6a2 2 0 00-2 2v12a2 2 0 002 2z" />
+    </svg>
+  );
+}
+
+function IconVideo({ className = "w-3.5 h-3.5" }: { className?: string }) {
+  return (
+    <svg className={className} fill="none" viewBox="0 0 24 24" stroke="currentColor" strokeWidth={2}>
+      <path strokeLinecap="round" strokeLinejoin="round" d="M15 10l4.553-2.069A1 1 0 0121 8.87v6.26a1 1 0 01-1.447.894L15 14M5 18h8a2 2 0 002-2V8a2 2 0 00-2-2H5a2 2 0 00-2 2v8a2 2 0 002 2z" />
     </svg>
   );
 }
@@ -164,7 +204,7 @@ function PipelineProgress({ currentStage }: { currentStage: number }) {
                   : "bg-surface-hover text-ink-muted border border-surface-border"
               }`}
             >
-              {i < currentStage ? "✓" : i + 1}
+              {i < currentStage ? <IconCheck className="w-2.5 h-2.5" /> : i + 1}
             </div>
             <div
               className={`flex-1 h-px ${
@@ -209,6 +249,19 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
   const [summaryEdits, setSummaryEdits] = useState<Record<string, { summary: string; key_points: string; duration: string }>>({});
   const [blueprintEdits, setBlueprintEdits] = useState<Record<string, { title: string; narration: string; on_screen: string; duration: string; approach: "images" | "direct_video" }>>({});
   const [visualEdits, setVisualEdits] = useState<Record<string, string>>({}); // asset_id → prompt
+
+  // ── Load existing pipeline on mount (e.g. PDF upload already created one) ──
+  useEffect(() => {
+    let cancelled = false;
+    (async () => {
+      const res = await getManuscriptPipeline(projectId);
+      if (!cancelled && res.success && res.data) {
+        setPipeline(res.data);
+        if (res.data.manuscript_text) setManuscriptText(res.data.manuscript_text);
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [projectId]);
 
   // ── compute current stage index ──
   function stageIndex(): number {
@@ -392,10 +445,10 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
   // Render
   // ════════════════════════════════════════════════════════════════════════════
   return (
-    <div className="flex flex-col gap-4 p-4 overflow-y-auto h-full">
+    <div className="flex flex-col gap-4 p-4">
       <div>
         <h2 className="text-sm font-semibold text-ink mb-1">
-          Manuscript → Video Pipeline
+          Manuscript Pipeline
         </h2>
         <p className="text-xs text-ink-muted">
           Paste your manuscript below. AI generates sections, summaries, scene blueprints,
@@ -529,13 +582,13 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                             )
                           )
                         }
-                        className={`text-xs rounded px-2 py-0.5 border ${
+                        className={`inline-flex items-center gap-1 text-xs rounded px-2 py-0.5 border ${
                           s.approved
                             ? "border-green-600 text-green-400"
                             : "border-surface-border text-ink-muted hover:border-green-600 hover:text-green-400"
                         }`}
                       >
-                        {s.approved ? "✓ Approved" : "Approve"}
+                        {s.approved ? <><IconCheck className="w-3 h-3" /> Approved</> : "Approve"}
                       </button>
                     </div>
                   </>
@@ -548,8 +601,8 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
             disabled={loading}
             className="self-end flex items-center gap-2 px-4 py-2 bg-ink text-white rounded text-sm font-medium disabled:opacity-40"
           >
-            {loading && <Spinner />}
-            Approve All → Generate Summaries
+            {loading ? <Spinner /> : <IconArrowRight />}
+            Approve All — Generate Summaries
           </button>
         </div>
       )}
@@ -568,13 +621,13 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                 key={sm.summary_id}
                 className="border border-surface-border rounded-lg p-3 flex flex-col gap-2 bg-surface-100"
               >
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-ink">{sm.section_title}</p>
-                  <div className="flex items-center gap-1">
-                    <span className="text-[10px] text-ink-muted bg-surface-hover px-1.5 py-0.5 rounded">
+                <div className="flex items-start gap-2 justify-between">
+                  <p className="text-sm font-semibold text-ink flex-1 min-w-0 leading-snug">{sm.section_title}</p>
+                  <div className="flex items-center gap-1 shrink-0 flex-wrap justify-end">
+                    <span className="text-[10px] text-ink-muted bg-surface-hover px-1.5 py-0.5 rounded border border-surface-border">
                       {sm.tone}
                     </span>
-                    <span className="text-[10px] text-ink-muted bg-surface-hover px-1.5 py-0.5 rounded">
+                    <span className="text-[10px] text-ink-muted bg-surface-hover px-1.5 py-0.5 rounded border border-surface-border">
                       {sm.suggested_duration}s
                     </span>
                   </div>
@@ -654,7 +707,7 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                         disabled={loadingItemId === sm.summary_id}
                         className="flex items-center gap-1 text-xs text-ink-muted hover:text-ink border border-surface-border rounded px-2 py-0.5"
                       >
-                        {loadingItemId === sm.summary_id ? <Spinner /> : "↺"}
+                        {loadingItemId === sm.summary_id ? <Spinner /> : <IconRefresh />}
                         Re-roll
                       </button>
                       <button
@@ -682,13 +735,13 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                             )
                           )
                         }
-                        className={`text-xs rounded px-2 py-0.5 border ${
+                        className={`inline-flex items-center gap-1 text-xs rounded px-2 py-0.5 border ${
                           sm.approved
                             ? "border-green-600 text-green-400"
                             : "border-surface-border text-ink-muted hover:border-green-600 hover:text-green-400"
                         }`}
                       >
-                        {sm.approved ? "✓ Approved" : "Approve"}
+                        {sm.approved ? <><IconCheck className="w-3 h-3" /> Approved</> : "Approve"}
                       </button>
                     </div>
                   </>
@@ -701,8 +754,8 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
             disabled={loading}
             className="self-end flex items-center gap-2 px-4 py-2 bg-ink text-white rounded text-sm font-medium disabled:opacity-40"
           >
-            {loading && <Spinner />}
-            Approve All → Build Scenes
+            {loading ? <Spinner /> : <IconArrowRight />}
+            Approve All — Build Scenes
           </button>
         </div>
       )}
@@ -721,16 +774,16 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                 key={bp.blueprint_id}
                 className="border border-surface-border rounded-lg p-3 flex flex-col gap-2 bg-surface-100"
               >
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-ink">{bp.scene_title}</p>
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-semibold text-ink flex-1 min-w-0 leading-snug">{bp.scene_title}</p>
                   <span
-                    className={`text-[10px] rounded px-1.5 py-0.5 font-medium ${
+                    className={`inline-flex items-center text-[10px] rounded px-1.5 py-0.5 font-medium border shrink-0 ${
                       bp.visual_approach === "images"
-                        ? "bg-blue-900/30 text-blue-300"
-                        : "bg-purple-900/30 text-purple-300"
+                        ? "bg-blue-900/20 text-blue-300 border-blue-700/50"
+                        : "bg-purple-900/20 text-purple-300 border-purple-700/50"
                     }`}
                   >
-                    {bp.visual_approach === "images" ? "Images" : "Direct Video"}
+                    {bp.visual_approach === "images" ? "Images" : "Video"}
                   </span>
                 </div>
                 {editing ? (
@@ -846,7 +899,7 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                         disabled={loadingItemId === bp.blueprint_id}
                         className="flex items-center gap-1 text-xs text-ink-muted hover:text-ink border border-surface-border rounded px-2 py-0.5"
                       >
-                        {loadingItemId === bp.blueprint_id ? <Spinner /> : "↺"}
+                        {loadingItemId === bp.blueprint_id ? <Spinner /> : <IconRefresh />}
                         Re-roll
                       </button>
                       <button
@@ -876,13 +929,13 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                             )
                           )
                         }
-                        className={`text-xs rounded px-2 py-0.5 border ${
+                        className={`inline-flex items-center gap-1 text-xs rounded px-2 py-0.5 border ${
                           bp.approved
                             ? "border-green-600 text-green-400"
                             : "border-surface-border text-ink-muted hover:border-green-600 hover:text-green-400"
                         }`}
                       >
-                        {bp.approved ? "✓ Approved" : "Approve"}
+                        {bp.approved ? <><IconCheck className="w-3 h-3" /> Approved</> : "Approve"}
                       </button>
                     </div>
                   </>
@@ -895,8 +948,8 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
             disabled={loading}
             className="self-end flex items-center gap-2 px-4 py-2 bg-ink text-white rounded text-sm font-medium disabled:opacity-40"
           >
-            {loading && <Spinner />}
-            Approve All → Plan Visuals
+            {loading ? <Spinner /> : <IconArrowRight />}
+            Approve All — Plan Visuals
           </button>
         </div>
       )}
@@ -916,25 +969,26 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                 key={sv.visuals_id}
                 className="border border-surface-border rounded-lg p-3 flex flex-col gap-2 bg-surface-100"
               >
-                <div className="flex items-center justify-between">
-                  <p className="text-sm font-semibold text-ink">
+                <div className="flex items-start justify-between gap-2">
+                  <p className="text-sm font-semibold text-ink flex-1 min-w-0 leading-snug">
                     {bp?.scene_title ?? "Scene"}
                   </p>
                   <button
                     onClick={() => handleToggleApproach(sv)}
                     disabled={loadingItemId === sv.visuals_id}
-                    className={`text-[10px] rounded px-2 py-0.5 font-medium border transition-colors ${
+                    title={sv.visual_approach === "images" ? "Switch to video generation" : "Switch to image slideshow"}
+                    className={`inline-flex items-center gap-0.5 text-[10px] rounded px-1.5 py-0.5 font-medium border transition-colors shrink-0 disabled:opacity-40 ${
                       sv.visual_approach === "images"
-                        ? "border-blue-700 text-blue-300 hover:border-purple-700 hover:text-purple-300"
-                        : "border-purple-700 text-purple-300 hover:border-blue-700 hover:text-blue-300"
+                        ? "border-blue-700/50 text-blue-300 bg-blue-900/20 hover:border-purple-700/50 hover:text-purple-300 hover:bg-purple-900/20"
+                        : "border-purple-700/50 text-purple-300 bg-purple-900/20 hover:border-blue-700/50 hover:text-blue-300 hover:bg-blue-900/20"
                     }`}
                   >
                     {loadingItemId === sv.visuals_id ? (
                       <Spinner />
                     ) : sv.visual_approach === "images" ? (
-                      "Images → switch to Video"
+                      <><IconImage className="w-2.5 h-2.5" /> Images</>
                     ) : (
-                      "Video → switch to Images"
+                      <><IconVideo className="w-2.5 h-2.5" /> Video</>
                     )}
                   </button>
                 </div>
@@ -1013,7 +1067,7 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                     disabled={loadingItemId === sv.visuals_id}
                     className="flex items-center gap-1 text-xs text-ink-muted hover:text-ink border border-surface-border rounded px-2 py-0.5"
                   >
-                    {loadingItemId === sv.visuals_id ? <Spinner /> : "↺"}
+                    {loadingItemId === sv.visuals_id ? <Spinner /> : <IconRefresh />}
                     Re-roll All Prompts
                   </button>
                   <button
@@ -1024,13 +1078,13 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                         )
                       )
                     }
-                    className={`text-xs rounded px-2 py-0.5 border ${
+                    className={`inline-flex items-center gap-1 text-xs rounded px-2 py-0.5 border ${
                       sv.approved
                         ? "border-green-600 text-green-400"
                         : "border-surface-border text-ink-muted hover:border-green-600 hover:text-green-400"
                     }`}
                   >
-                    {sv.approved ? "✓ Approved" : "Approve"}
+                    {sv.approved ? <><IconCheck className="w-3 h-3" /> Approved</> : "Approve"}
                   </button>
                 </div>
               </div>
@@ -1069,8 +1123,8 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
       {/* ── Stage 5: Complete ── */}
       {pipeline?.status === "complete" && (
         <div className="flex flex-col items-center gap-3 py-6">
-          <div className="w-10 h-10 rounded-full bg-green-600 flex items-center justify-center text-white text-lg">
-            ✓
+          <div className="w-10 h-10 rounded-full bg-green-600 flex items-center justify-center text-white">
+            <IconCheck className="w-5 h-5" />
           </div>
           <p className="text-sm font-semibold text-ink">Pipeline complete!</p>
           <p className="text-xs text-ink-muted text-center">
