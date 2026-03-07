@@ -10,6 +10,7 @@ interface PreviewState {
 }
 
 const POLL_INTERVAL = 2000;
+const MAX_POLL_ATTEMPTS = 120;
 
 export function usePreview() {
   const [state, setState] = useState<PreviewState>({
@@ -20,9 +21,13 @@ export function usePreview() {
     error: null,
   });
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const inFlightRef = useRef(false);
+  const attemptsRef = useRef(0);
 
   const stopPolling = () => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+    inFlightRef.current = false;
+    attemptsRef.current = 0;
   };
 
   const startPreview = useCallback(async (projectId: string, sceneId?: string) => {
@@ -36,9 +41,18 @@ export function usePreview() {
       }
       const taskId = res.data.task_id;
       setState(s => ({ ...s, taskId, status: "processing" }));
+      attemptsRef.current = 0;
 
       pollRef.current = setInterval(async () => {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
         try {
+          attemptsRef.current += 1;
+          if (attemptsRef.current > MAX_POLL_ATTEMPTS) {
+            stopPolling();
+            setState(s => ({ ...s, status: "error", error: "Preview polling timed out" }));
+            return;
+          }
           const poll = await getPreviewStatus(taskId);
           if (!poll.success || !poll.data) return;
           const d = poll.data;
@@ -50,7 +64,11 @@ export function usePreview() {
             stopPolling();
             setState(s => ({ ...s, status: "error", error: d.error_message ?? "Preview failed" }));
           }
-        } catch { /* keep polling */ }
+        } catch {
+          // Keep polling transient network failures.
+        } finally {
+          inFlightRef.current = false;
+        }
       }, POLL_INTERVAL);
     } catch (e: unknown) {
       setState(s => ({ ...s, status: "error", error: (e as Error).message }));

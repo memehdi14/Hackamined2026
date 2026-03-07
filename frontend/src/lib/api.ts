@@ -362,3 +362,9 @@ export async function generateManuscriptVideo(
 ): Promise<ApiResult<{ status: string; message: string }>> {
   return request(`/manuscript/${projectId}/generate-video`, { method: "POST", body: "{}" });
 }
+
+export async function fastTrackPipeline(
+  projectId: string,
+): Promise<ApiResult<{ status: string; message: string; editor_url?: string; scene_count?: number; total_duration?: number }>> {
+  return request(`/manuscript/${projectId}/fast-track`, { method: "POST", body: "{}" });
+}

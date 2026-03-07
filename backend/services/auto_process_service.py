@@ -323,10 +323,7 @@ async def _auto_detect_content(project_id: str, timeline: Timeline) -> None:
     from services.openai_service import call_gpt4o_multimodal_json
     from PIL import Image
 
-    try:
-        from moviepy.editor import VideoFileClip
-    except Exception:
-        from moviepy import VideoFileClip
+    from moviepy import VideoFileClip
 
     out_dir = settings.PREVIEWS_DIR / project_id / "detect_frames"
     out_dir.mkdir(parents=True, exist_ok=True)
@@ -371,6 +368,7 @@ async def _auto_detect_content(project_id: str, timeline: Timeline) -> None:
             "- type: 'text' | 'diagram' | 'logo' | 'object'\n"
             "- content: the actual text or description\n"
             "- position: approximate region ('top-left', 'center', 'bottom', etc.)\n"
+            "- bbox: normalized rectangle for primary occurrence as {x,y,width,height} in range 0..1\n"
             "- confidence: 0.0 to 1.0\n"
             "- editable: true if this could realistically be replaced/edited\n"
             "- suggestion: brief note on what could be done\n\n"
@@ -386,12 +384,31 @@ async def _auto_detect_content(project_id: str, timeline: Timeline) -> None:
             result = await call_gpt4o_multimodal_json(system, user, image_paths=frame_paths)
             detections = result.get("detections", [])
             scene.detected_elements = []
+
+            def _norm01(v):
+                try:
+                    fv = float(v)
+                    return max(0.0, min(1.0, fv))
+                except Exception:
+                    return None
+
             for d in detections:
+                bbox = d.get("bbox") if isinstance(d, dict) else None
+                bx = by = bw = bh = None
+                if isinstance(bbox, dict):
+                    bx = _norm01(bbox.get("x"))
+                    by = _norm01(bbox.get("y"))
+                    bw = _norm01(bbox.get("width"))
+                    bh = _norm01(bbox.get("height"))
                 elem = DetectedElement(
                     element_type=d.get("type", "object"),
                     content=d.get("content", ""),
                     original_content=d.get("content", ""),
                     position=d.get("position", "center"),
+                    bbox_x=bx,
+                    bbox_y=by,
+                    bbox_width=bw,
+                    bbox_height=bh,
                     confidence=float(d.get("confidence", 0.5)),
                     editable=bool(d.get("editable", True)),
                     suggestion=d.get("suggestion", ""),

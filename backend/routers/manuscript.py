@@ -515,7 +515,7 @@ async def approve_visuals(project_id: str):
 # ─── Finalize → Enter Editor ─────────────────────────────────────────────────
 
 @router.post("/{project_id}/finalize")
-async def finalize(project_id: str, background_tasks: BackgroundTasks = None):
+async def finalize(project_id: str, background_tasks: BackgroundTasks):
     """
     Convert the fully approved pipeline into a timeline.json,
     then kick off video generation (images + TTS + render) in background.
@@ -552,9 +552,8 @@ async def finalize(project_id: str, background_tasks: BackgroundTasks = None):
     save_pipeline(project_id, pipeline)
 
     # Kick off video generation in background (images + TTS + MoviePy render)
-    if background_tasks:
-        from services.visual_generation_service import generate_manuscript_video
-        background_tasks.add_task(generate_manuscript_video, project_id)
+    from services.visual_generation_service import generate_manuscript_video
+    background_tasks.add_task(generate_manuscript_video, project_id)
 
     return {
         "status": "complete",
@@ -567,7 +566,7 @@ async def finalize(project_id: str, background_tasks: BackgroundTasks = None):
 
 
 @router.post("/{project_id}/generate-video")
-async def generate_video_endpoint(project_id: str, background_tasks: BackgroundTasks = None):
+async def generate_video_endpoint(project_id: str, background_tasks: BackgroundTasks):
     """
     Manually trigger video generation for a finalized manuscript pipeline.
     Useful if the auto-generation after finalize didn't run or needs re-running.
@@ -579,12 +578,113 @@ async def generate_video_endpoint(project_id: str, background_tasks: BackgroundT
     if pipeline.status != "complete":
         raise HTTPException(400, "Pipeline must be finalized before generating video")
 
-    if background_tasks:
-        background_tasks.add_task(generate_manuscript_video, project_id)
-        return {"status": "generating", "message": "Video generation started in background"}
+    background_tasks.add_task(generate_manuscript_video, project_id)
+    return {"status": "generating", "message": "Video generation started in background"}
 
-    # Fallback: run synchronously
-    video_path = await generate_manuscript_video(project_id)
-    if video_path:
-        return {"status": "done", "video_path": video_path}
-    raise HTTPException(500, "Video generation failed")
+
+# ─── Fast-Track: Approve All Stages & Build ──────────────────────────────────
+
+@router.post("/{project_id}/fast-track")
+async def fast_track(project_id: str, background_tasks: BackgroundTasks):
+    """
+    Fast-track through all remaining pipeline stages in the background:
+    - Runs AI for any un-generated stages (summaries, blueprints, visuals)
+    - Auto-approves everything
+    - Builds timeline and kicks off video generation
+    Returns immediately so the frontend doesn't time out.
+    """
+    pipeline = _get_pipeline(project_id)
+
+    if pipeline.status == "complete":
+        return {
+            "status": pipeline.status,
+            "message": "Pipeline already finalized.",
+            "editor_url": f"/editor/{project_id}",
+        }
+
+    # Mark as processing and dispatch everything to background
+    pipeline.status = "fast-tracking"
+    save_pipeline(project_id, pipeline)
+    background_tasks.add_task(_fast_track_background, project_id)
+
+    return {
+        "status": "fast-tracking",
+        "message": "Fast-track started — processing all stages in background.",
+        "editor_url": f"/editor/{project_id}",
+    }
+
+
+async def _fast_track_background(project_id: str):
+    """Run all remaining manuscript pipeline stages + video generation in background."""
+    import logging
+    log = logging.getLogger(__name__)
+    try:
+        pipeline = load_pipeline(project_id)
+
+        # Stage 1 → 2: Generate summaries if not done
+        if pipeline.status in ("sections", "fast-tracking") and not pipeline.sections_approved:
+            log.info("[fast-track %s] Generating summaries…", project_id)
+            for s in pipeline.sections:
+                s.approved = True
+            pipeline.sections_approved = True
+            summaries = await run_summary_agent_batch(pipeline.sections)
+            pipeline.summaries = summaries
+            pipeline.status = "summaries"
+            save_pipeline(project_id, pipeline)
+
+        # Stage 2 → 3: Generate blueprints if not done
+        if not pipeline.summaries_approved:
+            log.info("[fast-track %s] Generating blueprints…", project_id)
+            for s in pipeline.summaries:
+                s.approved = True
+            pipeline.summaries_approved = True
+            blueprints = await run_scene_builder_batch(pipeline.summaries)
+            pipeline.blueprints = blueprints
+            pipeline.status = "scenes"
+            save_pipeline(project_id, pipeline)
+
+        # Stage 3 → 4: Generate visuals if not done
+        if not pipeline.blueprints_approved:
+            log.info("[fast-track %s] Generating visual strategy…", project_id)
+            for b in pipeline.blueprints:
+                b.approved = True
+            pipeline.blueprints_approved = True
+            scene_visuals = await run_visual_strategy_batch(pipeline.blueprints)
+            pipeline.scene_visuals = scene_visuals
+            pipeline.status = "visuals"
+            save_pipeline(project_id, pipeline)
+
+        # Stage 4 → generating: Approve visuals
+        if not pipeline.visuals_approved:
+            for sv in pipeline.scene_visuals:
+                sv.approved = True
+            pipeline.visuals_approved = True
+            pipeline.status = "generating"
+            save_pipeline(project_id, pipeline)
+
+        # Finalize: Build timeline + generate video
+        from config import settings as _settings
+        import json as _json
+        meta_path = _settings.PROJECTS_DIR / project_id / "metadata.json"
+        project_name = "Untitled Project"
+        if meta_path.exists():
+            with open(meta_path) as f:
+                project_name = _json.load(f).get("project_name", project_name)
+
+        log.info("[fast-track %s] Building timeline…", project_id)
+        timeline = finalize_pipeline_to_timeline(project_id, pipeline, project_name)
+        pipeline.status = "complete"
+        save_pipeline(project_id, pipeline)
+
+        log.info("[fast-track %s] Starting video generation…", project_id)
+        from services.visual_generation_service import generate_manuscript_video
+        await generate_manuscript_video(project_id)
+
+    except Exception as exc:
+        log.error("[fast-track %s] FAILED: %s", project_id, exc, exc_info=True)
+        try:
+            pipeline = load_pipeline(project_id)
+            pipeline.status = "error"
+            save_pipeline(project_id, pipeline)
+        except Exception:
+            pass

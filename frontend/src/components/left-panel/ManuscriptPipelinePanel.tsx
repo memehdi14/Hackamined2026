@@ -8,7 +8,7 @@
  * HITL at every stage: each AI-generated item is editable, re-rollable,
  * and requires explicit approval before advancing.
  */
-import { useState, useCallback, useEffect } from "react";
+import { useState, useCallback, useEffect, useRef } from "react";
 import type {
   ManuscriptPipeline,
   ManuscriptSection,
@@ -32,6 +32,7 @@ import {
   regenerateVisuals,
   approveVisuals,
   finalizeManuscriptPipeline,
+  fastTrackPipeline,
 } from "@/lib/api";
 import { useRouter } from "next/navigation";
 
@@ -270,7 +271,7 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
     if (st === "sections") return 1;
     if (st === "summaries") return 2;
     if (st === "scenes") return 3;
-    if (st === "visuals" || st === "generating") return 4;
+    if (st === "visuals" || st === "generating" || st === "fast-tracking") return 4;
     if (st === "complete") return 5;
     return 0;
   }
@@ -428,6 +429,54 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
     if (pl.success && pl.data) setPipeline(pl.data);
   }, [projectId]);
 
+  // ── Fast-track: Approve all remaining stages & build ──
+  const [fastTracking, setFastTracking] = useState(false);
+  const fastTrackPollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+
+  // Clean up polling on unmount
+  useEffect(() => {
+    return () => { if (fastTrackPollRef.current) clearInterval(fastTrackPollRef.current); };
+  }, []);
+
+  // Resume polling if we reload with fast-tracking status
+  useEffect(() => {
+    if (pipeline?.status === "fast-tracking" && !fastTracking) {
+      setFastTracking(true);
+      fastTrackPollRef.current = setInterval(async () => {
+        const pl = await getManuscriptPipeline(projectId);
+        if (!pl.success || !pl.data) return;
+        setPipeline(pl.data);
+        if (pl.data.status !== "fast-tracking") {
+          if (fastTrackPollRef.current) clearInterval(fastTrackPollRef.current);
+          fastTrackPollRef.current = null;
+          setFastTracking(false);
+          if (pl.data.status === "complete") { onFinalize?.(); router.refresh(); }
+          if (pl.data.status === "error") setError("Fast-track failed — check server logs.");
+        }
+      }, 4000);
+    }
+  }, [pipeline?.status]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const handleFastTrack = useCallback(async () => {
+    setFastTracking(true);
+    setError(null);
+    const res = await fastTrackPipeline(projectId);
+    if (!res.success) { setFastTracking(false); setError(res.error ?? "Fast-track failed"); return; }
+    // Start polling for completion
+    fastTrackPollRef.current = setInterval(async () => {
+      const pl = await getManuscriptPipeline(projectId);
+      if (!pl.success || !pl.data) return;
+      setPipeline(pl.data);
+      if (pl.data.status !== "fast-tracking") {
+        if (fastTrackPollRef.current) clearInterval(fastTrackPollRef.current);
+        fastTrackPollRef.current = null;
+        setFastTracking(false);
+        if (pl.data.status === "complete") { onFinalize?.(); router.refresh(); }
+        if (pl.data.status === "error") setError("Fast-track failed — check server logs.");
+      }
+    }, 4000);
+  }, [projectId, router, onFinalize]);
+
   // ── Finalize → open editor ──
   const handleFinalize = useCallback(async () => {
     setLoading(true);
@@ -457,6 +506,27 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
       </div>
 
       <PipelineProgress currentStage={si} />
+
+      {/* Fast-track button — visible on stages 1-4 */}
+      {si >= 1 && si <= 4 && pipeline && (
+        <button
+          onClick={handleFastTrack}
+          disabled={fastTracking || loading}
+          className="flex items-center justify-center gap-2 w-full px-4 py-2.5 bg-green-700 hover:bg-green-600 text-white rounded-lg text-sm font-semibold transition-colors disabled:opacity-40"
+        >
+          {fastTracking ? (
+            <>
+              <Spinner />
+              Approving all stages &amp; building…
+            </>
+          ) : (
+            <>
+              <IconCheck className="w-4 h-4" />
+              Approve All &amp; Build Timeline
+            </>
+          )}
+        </button>
+      )}
 
       {error && (
         <div className="bg-red-900/30 border border-red-700 rounded p-2 text-xs text-red-300">
@@ -505,7 +575,7 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                     §{s.order + 1}
                   </span>
                   {s.approved && (
-                    <span className="text-[10px] bg-green-900/40 text-green-400 px-1.5 py-0.5 rounded">
+                    <span className="text-[10px] font-bold tracking-wide uppercase bg-emerald-50 text-emerald-600 border border-emerald-200 px-2.5 py-0.5 rounded-full shadow-sm">
                       Approved
                     </span>
                   )}
@@ -582,10 +652,10 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                             )
                           )
                         }
-                        className={`inline-flex items-center gap-1 text-xs rounded px-2 py-0.5 border ${
+                        className={`inline-flex items-center gap-1 text-xs rounded-lg px-3 py-1.5 font-semibold transition-all shadow-sm border ${
                           s.approved
-                            ? "border-green-600 text-green-400"
-                            : "border-surface-border text-ink-muted hover:border-green-600 hover:text-green-400"
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            : "border-stone-200 bg-white text-stone-500 hover:border-emerald-300 hover:text-emerald-600 hover:bg-emerald-50"
                         }`}
                       >
                         {s.approved ? <><IconCheck className="w-3 h-3" /> Approved</> : "Approve"}
@@ -602,7 +672,7 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
             className="self-end flex items-center gap-2 px-4 py-2 bg-ink text-white rounded text-sm font-medium disabled:opacity-40"
           >
             {loading ? <Spinner /> : <IconArrowRight />}
-            Approve All — Generate Summaries
+            Generate Summaries
           </button>
         </div>
       )}
@@ -735,10 +805,10 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                             )
                           )
                         }
-                        className={`inline-flex items-center gap-1 text-xs rounded px-2 py-0.5 border ${
+                        className={`inline-flex items-center gap-1 text-xs rounded-lg px-3 py-1.5 font-semibold transition-all shadow-sm border ${
                           sm.approved
-                            ? "border-green-600 text-green-400"
-                            : "border-surface-border text-ink-muted hover:border-green-600 hover:text-green-400"
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            : "border-stone-200 bg-white text-stone-500 hover:border-emerald-300 hover:text-emerald-600 hover:bg-emerald-50"
                         }`}
                       >
                         {sm.approved ? <><IconCheck className="w-3 h-3" /> Approved</> : "Approve"}
@@ -777,10 +847,10 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                 <div className="flex items-start justify-between gap-2">
                   <p className="text-sm font-semibold text-ink flex-1 min-w-0 leading-snug">{bp.scene_title}</p>
                   <span
-                    className={`inline-flex items-center text-[10px] rounded px-1.5 py-0.5 font-medium border shrink-0 ${
+                    className={`inline-flex items-center text-[10px] font-bold tracking-wide uppercase rounded-full px-2.5 py-0.5 border shadow-sm shrink-0 ${
                       bp.visual_approach === "images"
-                        ? "bg-blue-900/20 text-blue-300 border-blue-700/50"
-                        : "bg-purple-900/20 text-purple-300 border-purple-700/50"
+                        ? "bg-blue-50 text-blue-600 border-blue-200"
+                        : "bg-purple-50 text-purple-600 border-purple-200"
                     }`}
                   >
                     {bp.visual_approach === "images" ? "Images" : "Video"}
@@ -929,10 +999,10 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                             )
                           )
                         }
-                        className={`inline-flex items-center gap-1 text-xs rounded px-2 py-0.5 border ${
+                        className={`inline-flex items-center gap-1 text-xs rounded-lg px-3 py-1.5 font-semibold transition-all shadow-sm border ${
                           bp.approved
-                            ? "border-green-600 text-green-400"
-                            : "border-surface-border text-ink-muted hover:border-green-600 hover:text-green-400"
+                            ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                            : "border-stone-200 bg-white text-stone-500 hover:border-emerald-300 hover:text-emerald-600 hover:bg-emerald-50"
                         }`}
                       >
                         {bp.approved ? <><IconCheck className="w-3 h-3" /> Approved</> : "Approve"}
@@ -977,10 +1047,10 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                     onClick={() => handleToggleApproach(sv)}
                     disabled={loadingItemId === sv.visuals_id}
                     title={sv.visual_approach === "images" ? "Switch to video generation" : "Switch to image slideshow"}
-                    className={`inline-flex items-center gap-0.5 text-[10px] rounded px-1.5 py-0.5 font-medium border transition-colors shrink-0 disabled:opacity-40 ${
+                    className={`inline-flex items-center gap-1 text-[10px] font-bold tracking-wide uppercase rounded-full px-3 py-1 border transition-colors shadow-sm shrink-0 disabled:opacity-40 ${
                       sv.visual_approach === "images"
-                        ? "border-blue-700/50 text-blue-300 bg-blue-900/20 hover:border-purple-700/50 hover:text-purple-300 hover:bg-purple-900/20"
-                        : "border-purple-700/50 text-purple-300 bg-purple-900/20 hover:border-blue-700/50 hover:text-blue-300 hover:bg-blue-900/20"
+                        ? "bg-blue-50 text-blue-600 border-blue-200 hover:bg-purple-50 hover:text-purple-600 hover:border-purple-200"
+                        : "bg-purple-50 text-purple-600 border-purple-200 hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200"
                     }`}
                   >
                     {loadingItemId === sv.visuals_id ? (
@@ -1078,10 +1148,10 @@ export default function ManuscriptPipelinePanel({ projectId, onFinalize }: Props
                         )
                       )
                     }
-                    className={`inline-flex items-center gap-1 text-xs rounded px-2 py-0.5 border ${
+                    className={`inline-flex items-center gap-1 text-xs rounded-lg px-3 py-1.5 font-semibold transition-all shadow-sm border ${
                       sv.approved
-                        ? "border-green-600 text-green-400"
-                        : "border-surface-border text-ink-muted hover:border-green-600 hover:text-green-400"
+                        ? "border-emerald-300 bg-emerald-50 text-emerald-700 hover:bg-emerald-100"
+                        : "border-stone-200 bg-white text-stone-500 hover:border-emerald-300 hover:text-emerald-600 hover:bg-emerald-50"
                     }`}
                   >
                     {sv.approved ? <><IconCheck className="w-3 h-3" /> Approved</> : "Approve"}

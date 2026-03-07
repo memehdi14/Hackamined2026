@@ -35,3 +35,6 @@ backend/_comprehensive_test.py
 backend/_list_projects.py
 backend/_test_intent.py
 backend/_test_openai.py
+backend/_diagnose.py
+backend/*TEMP_MPY*.mp4
+backend/*TEMP*.mp4

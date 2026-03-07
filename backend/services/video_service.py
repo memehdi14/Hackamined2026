@@ -83,7 +83,7 @@ def _probe_ffprobe(path: str) -> Optional[dict]:
 def _probe_moviepy(path: str) -> dict:
     """Fallback: extract metadata using MoviePy (slower, requires import)."""
     try:
-        from moviepy.editor import VideoFileClip
+        from moviepy import VideoFileClip
         clip = VideoFileClip(str(path))
         result = {
             "duration": round(clip.duration, 3),

@@ -2,6 +2,7 @@
 Project router — create project, get project metadata.
 """
 from __future__ import annotations
+import asyncio
 import json
 import uuid
 from datetime import datetime, timezone
@@ -105,7 +106,7 @@ async def create_project(
 
     # Only probe+populate for actual video/audio files, NOT PDFs
     if file_ext != ".pdf":
-        _probe_and_populate(project_id, timeline, source_path)
+        await asyncio.to_thread(_probe_and_populate, project_id, timeline, source_path)
 
     # Save project metadata
     meta_dir = settings.PROJECTS_DIR / project_id

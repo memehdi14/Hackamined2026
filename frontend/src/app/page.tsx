@@ -60,27 +60,27 @@ const BackgroundIcons = {
 };
 
 const FEATURES = [
-  { icon: Icons.agentPipeline, title: "AI Agent Pipeline", desc: "GPT-4o agents parse your intent, plan edits, and apply them — just type what you want." },
-  { icon: Icons.sceneDetection, title: "Auto Scene Detection", desc: "Upload raw footage and AI splits it into scenes with narration scripts in seconds." },
-  { icon: Icons.contentDetection, title: "Content Detection", desc: "GPT-4o Vision auto-detects text, diagrams, logos in your video — replace them via chat." },
-  { icon: Icons.pdfPipeline, title: "PDF → Video Pipeline", desc: "Upload a PDF or manuscript, AI sections and summarizes it, then builds a full video." },
-  { icon: Icons.narration, title: "AI Narration + TTS", desc: "Vision-aware narration generated from your footage with auto-subtitles and voiceover." },
-  { icon: Icons.export, title: "1-Click Export", desc: "Full HD render with effects, transitions, and audio mixing — download instantly." },
+  { icon: Icons.agentPipeline, title: "13 Specialized Agents", desc: "GPT-4o parses intent and plans edits with explicit Human-in-the-Loop (HITL) approval. Zero hallucination." },
+  { icon: Icons.sceneDetection, title: "Auto Scene Detection", desc: "Upload raw footage and Whisper + GPT-4o text generation splits it into scenes perfectly synced." },
+  { icon: Icons.contentDetection, title: "Content Detection", desc: "GPT-4o Vision auto-detects text, diagrams, logos in your video — dynamically replace them via chat." },
+  { icon: Icons.pdfPipeline, title: "PDF → Video Pipeline", desc: "Upload a PDF, run the 4-stage HITL pipeline (sections → summaries → blueprints → visuals)." },
+  { icon: Icons.narration, title: "AI Narration + TTS", desc: "Multimodal vision-aware narration script generation with OpenAI TTS voiceover and auto-subtitles." },
+  { icon: Icons.export, title: "Dual Preview & Export", desc: "Instant CSS preview for real-time editing + MoviePy/FFmpeg for pixel-perfect H.264 MP4 export." },
 ];
 
 const STATS = [
-  { value: "25", label: "AI Edit Commands" },
-  { value: "28", label: "API Endpoints" },
-  { value: "6", label: "AI Agents" },
-  { value: "10", label: "Trendy Fonts" },
+  { value: "25", label: "Edit Commands" },
+  { value: "31", label: "API Endpoints" },
+  { value: "13", label: "AI Agents" },
+  { value: "4", label: "HITL Pipeline Stages" },
 ];
 
 const HERO_PHRASES = [
   "natural language",
-  "AI agents",
+  "13 AI agents",
+  "human-in-the-loop",
+  "zero hallucination",
   "a single prompt",
-  "conversational AI",
-  "zero effort",
 ];
 
 const HERO_COLORS = [

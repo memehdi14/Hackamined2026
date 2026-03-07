@@ -33,6 +33,12 @@ class TextStyle(BaseModel):
     font_family: str = "Inter"
     color: str = "#FFFFFF"
     background_color: str = "transparent"
+    background_padding: int = 16
+    background_width_multiplier: float = 1.0
+    background_max_width_ratio: float = 0.6
+    background_opacity: float = 0.92
+    background_min_width_ratio: float = 0.0
+    background_min_height_ratio: float = 0.0
     bold: bool = True
     italic: bool = False
     alignment: Literal["left", "center", "right"] = "center"
@@ -122,6 +128,11 @@ class DetectedElement(BaseModel):
     content: str = ""
     original_content: str = ""
     position: str = "center"  # approximate region description
+    # Normalized bbox in frame coordinates (0..1), if available from vision.
+    bbox_x: Optional[float] = None
+    bbox_y: Optional[float] = None
+    bbox_width: Optional[float] = None
+    bbox_height: Optional[float] = None
     confidence: float = 0.8
     editable: bool = True
     suggestion: str = ""

@@ -120,6 +120,7 @@ PipelineStatus = Literal[
     "scenes",        # AI produced scene blueprints; awaiting user review
     "visuals",       # AI produced visual strategies; awaiting user review
     "generating",    # assets are being generated (images / video)
+    "fast-tracking", # fast-track in progress (all stages running in background)
     "finalizing",    # building the actual timeline.json
     "complete",      # timeline built; pipeline done
     "error"          # something failed

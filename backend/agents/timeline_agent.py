@@ -544,9 +544,26 @@ def handle_replace_element(cmd: EditCommand, tl: Timeline) -> Tuple[List[str], s
                 }
                 px, py = pos_map.get(elem.position, (0.5, 0.5))
 
+                # If available, bbox center is a better anchor than coarse position labels.
+                bbox_w = elem.bbox_width if elem.bbox_width and elem.bbox_width > 0 else None
+                bbox_h = elem.bbox_height if elem.bbox_height and elem.bbox_height > 0 else None
+                if (
+                    elem.bbox_x is not None and elem.bbox_y is not None
+                    and bbox_w is not None and bbox_h is not None
+                ):
+                    px = float(max(0.0, min(1.0, elem.bbox_x + bbox_w / 2.0)))
+                    py = float(max(0.0, min(1.0, elem.bbox_y + bbox_h / 2.0)))
+
                 if replacement_type in ("text", "logo") or elem.element_type == "text":
                     # Create a text overlay to replace the detected text
                     from models.timeline import Position, TextStyle
+                    font_size = int(p.get("font_size", 48))
+                    old_len = max(1, len((elem.content or "").strip()))
+                    new_len = max(1, len((new_content or "").strip()))
+                    inferred_width_mult = min(1.6, max(1.08, (old_len / new_len) * 1.08))
+                    default_max_ratio = 0.45 if "center" in (elem.position or "") else 0.6
+                    if bbox_w is not None:
+                        default_max_ratio = max(0.25, min(0.9, bbox_w * 1.25))
                     overlay = TextOverlay(
                         text_id=new_id(),
                         content=new_content or f"[Replaced: {elem.content}]",
@@ -559,13 +576,43 @@ def handle_replace_element(cmd: EditCommand, tl: Timeline) -> Tuple[List[str], s
                     if "style" in p:
                         overlay.style = TextStyle(**{**overlay.style.model_dump(), **p["style"]})
                     else:
-                        font_size = int(p.get("font_size", 48))
                         overlay.style = TextStyle(
                             font_size=font_size,
                             font_family=p.get("font_family", "Poppins"),
                             color=p.get("color", "#FFFFFF"),
+                            background_color=p.get("background_color", "#101018"),
+                            background_padding=int(p.get("background_padding", max(8, int(font_size * 0.18)))),
+                            background_width_multiplier=float(p.get("background_width_multiplier", inferred_width_mult)),
+                            background_max_width_ratio=float(p.get("background_max_width_ratio", default_max_ratio)),
+                            background_opacity=float(p.get("background_opacity", 0.9)),
+                            background_min_width_ratio=float(p.get("background_min_width_ratio", (bbox_w * 1.08) if bbox_w is not None else 0.0)),
+                            background_min_height_ratio=float(p.get("background_min_height_ratio", (bbox_h * 1.12) if bbox_h is not None else 0.0)),
                             bold=True,
                         )
+                    # Ensure replacement text actually covers the original region by default.
+                    if (overlay.style.background_color or "").strip().lower() == "transparent":
+                        overlay.style.background_color = p.get("background_color", "#101018")
+                    overlay.style.background_padding = int(
+                        p.get("background_padding", max(8, int(overlay.style.font_size * 0.18)))
+                    )
+                    overlay.style.background_width_multiplier = float(
+                        p.get(
+                            "background_width_multiplier",
+                            max(inferred_width_mult, overlay.style.background_width_multiplier),
+                        )
+                    )
+                    overlay.style.background_max_width_ratio = float(
+                        p.get("background_max_width_ratio", max(0.35, min(0.8, overlay.style.background_max_width_ratio)))
+                    )
+                    overlay.style.background_opacity = float(
+                        p.get("background_opacity", max(0.55, min(1.0, overlay.style.background_opacity)))
+                    )
+                    overlay.style.background_min_width_ratio = float(
+                        p.get("background_min_width_ratio", max(0.0, min(1.0, overlay.style.background_min_width_ratio)))
+                    )
+                    overlay.style.background_min_height_ratio = float(
+                        p.get("background_min_height_ratio", max(0.0, min(1.0, overlay.style.background_min_height_ratio)))
+                    )
                     scene.text_overlays.append(overlay)
                     elem.replaced = True
                     elem.replacement_overlay_id = overlay.text_id

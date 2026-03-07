@@ -10,6 +10,7 @@ interface RenderState {
 }
 
 const POLL_INTERVAL = 3000;
+const MAX_POLL_ATTEMPTS = 120;
 
 export function useRender() {
   const [state, setState] = useState<RenderState>({
@@ -20,9 +21,13 @@ export function useRender() {
     error: null,
   });
   const pollRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const inFlightRef = useRef(false);
+  const attemptsRef = useRef(0);
 
   const stopPolling = () => {
     if (pollRef.current) { clearInterval(pollRef.current); pollRef.current = null; }
+    inFlightRef.current = false;
+    attemptsRef.current = 0;
   };
 
   const startRender = useCallback(async (
@@ -39,9 +44,18 @@ export function useRender() {
       }
       const taskId = res.data.task_id;
       setState(s => ({ ...s, taskId, status: "processing" }));
+      attemptsRef.current = 0;
 
       pollRef.current = setInterval(async () => {
+        if (inFlightRef.current) return;
+        inFlightRef.current = true;
         try {
+          attemptsRef.current += 1;
+          if (attemptsRef.current > MAX_POLL_ATTEMPTS) {
+            stopPolling();
+            setState(s => ({ ...s, status: "error", error: "Render polling timed out" }));
+            return;
+          }
           const poll = await getRenderStatus(taskId);
           if (!poll.success || !poll.data) return;
           const d = poll.data;
@@ -53,7 +67,11 @@ export function useRender() {
             stopPolling();
             setState(s => ({ ...s, status: "error", error: d.error_message ?? "Render failed" }));
           }
-        } catch { /* keep polling */ }
+        } catch {
+          // Keep polling transient network failures.
+        } finally {
+          inFlightRef.current = false;
+        }
       }, POLL_INTERVAL);
     } catch (e: unknown) {
       setState(s => ({ ...s, status: "error", error: (e as Error).message }));

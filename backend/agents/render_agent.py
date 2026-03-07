@@ -71,6 +71,8 @@ async def run_render(task_id: str) -> None:
     project_id = task["project_id"]
     export_format = task.get("export_format", "mp4")
 
+    scene_clips = []
+    final = None
     try:
         timeline = load_timeline(project_id)
 
@@ -83,7 +85,6 @@ async def run_render(task_id: str) -> None:
         resolution = (timeline.resolution.width, timeline.resolution.height)
         scenes = sorted(timeline.scenes, key=lambda s: s.scene_index)
 
-        scene_clips = []
         total = len(scenes)
         for i, scene in enumerate(scenes):
             clip = build_base_clip(scene, resolution)
@@ -126,3 +127,14 @@ async def run_render(task_id: str) -> None:
     except Exception as e:
         _tasks[task_id]["status"] = "error"
         _tasks[task_id]["error_message"] = str(e)
+    finally:
+        if final is not None:
+            try:
+                final.close()
+            except Exception:
+                pass
+        for c in scene_clips:
+            try:
+                c.close()
+            except Exception:
+                pass

@@ -70,35 +70,57 @@ export default function EditorPage() {
     if (pollRef.current) clearInterval(pollRef.current);
     let attempts = 0;
     let idleCount = 0;
+    let inFlight = false;
+    let timelineRefreshTick = 0;
     const MAX = 120; // 4 min @ 2s
     // Only show spinner immediately if caller knows we're processing
     if (forceProcessing) setAutoProcessStatus("processing");
 
     const tick = async () => {
+      if (inFlight) return;
+      inFlight = true;
       attempts++;
       if (attempts > MAX) {
         clearInterval(pollRef.current!);
         setAutoProcessStatus("done");
+        inFlight = false;
         return;
       }
-      const res = await getProcessingStatus(projectId).catch(() => null);
-      const s = res?.data?.status ?? "idle";
-      const m = res?.data?.message ?? "";
-      setAutoProcessStatus(s as typeof autoProcessStatus);
-      setAutoProcessMsg(m);
-      if (s === "done" || s === "error") {
-        clearInterval(pollRef.current!);
-        if (s === "done") {
-          fetchTimeline();
-          // If message mentions PDF, auto-switch to manuscript panel
-          if (m.toLowerCase().includes("pdf") || m.toLowerCase().includes("sections")) {
-            setLeftMode("manuscript");
+      try {
+        const res = await getProcessingStatus(projectId).catch(() => null);
+        const s = res?.data?.status ?? "idle";
+        const m = res?.data?.message ?? "";
+        setAutoProcessStatus(s as typeof autoProcessStatus);
+        setAutoProcessMsg(m);
+
+        if (s === "processing") {
+          timelineRefreshTick += 1;
+          // Refresh timeline occasionally while processing (every ~6s).
+          if (timelineRefreshTick >= 3) {
+            timelineRefreshTick = 0;
+            fetchTimeline();
+          }
+        } else {
+          timelineRefreshTick = 0;
+        }
+
+        if (s === "done" || s === "error") {
+          clearInterval(pollRef.current!);
+          if (s === "done") {
+            fetchTimeline();
+            // If message mentions PDF, auto-switch to manuscript panel
+            if (m.toLowerCase().includes("pdf") || m.toLowerCase().includes("sections")) {
+              setLeftMode("manuscript");
+            }
           }
         }
+
+        // Stop polling if backend says idle for 3 consecutive checks
+        if (s === "idle") { idleCount++; if (idleCount >= 3) clearInterval(pollRef.current!); }
+        else { idleCount = 0; }
+      } finally {
+        inFlight = false;
       }
-      // Stop polling if backend says idle for 3 consecutive checks
-      if (s === "idle") { idleCount++; if (idleCount >= 3) clearInterval(pollRef.current!); }
-      else { idleCount = 0; }
     };
     // Check immediately, then every 2s
     tick();
@@ -110,13 +132,6 @@ export default function EditorPage() {
     return () => { if (pollRef.current) clearInterval(pollRef.current); };
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [projectId]);
-
-  /* Also auto-refresh timeline every 2s while processing so scenes stream in */
-  useEffect(() => {
-    if (autoProcessStatus !== "processing") return;
-    const t = setInterval(() => fetchTimeline(), 2000);
-    return () => clearInterval(t);
-  }, [autoProcessStatus, fetchTimeline]);
 
   /* Load timeline on mount */
   useEffect(() => {

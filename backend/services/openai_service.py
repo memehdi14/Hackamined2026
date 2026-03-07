@@ -126,24 +126,71 @@ async def call_gpt4o_multimodal_json(
     raise RuntimeError(f"OpenAI multimodal call failed after {max_retries + 1} attempts: {last_error}")
 
 
+# OpenAI TTS has a hard 4096-character input limit.
+_TTS_CHAR_LIMIT = 4096
+
+
+def _split_tts_text(text: str, limit: int = _TTS_CHAR_LIMIT) -> list[str]:
+    """Split text into chunks that fit within the TTS character limit.
+    Tries to break on sentence boundaries to keep speech natural."""
+    if len(text) <= limit:
+        return [text]
+    chunks: list[str] = []
+    while text:
+        if len(text) <= limit:
+            chunks.append(text)
+            break
+        # Try to break at sentence end
+        cut = text[:limit].rfind(". ")
+        if cut == -1 or cut < limit // 2:
+            cut = text[:limit].rfind(" ")
+        if cut == -1:
+            cut = limit
+        else:
+            cut += 1  # include the space / period
+        chunks.append(text[:cut].strip())
+        text = text[cut:].strip()
+    return [c for c in chunks if c]
+
+
 async def generate_tts(
     text: str,
     output_path: str | Path,
     voice: str = "alloy",
     model: str = "tts-1",
 ) -> Path:
+    """Generate speech from text using OpenAI TTS API.
+    Handles texts longer than 4096 chars by chunking and concatenating.
+    Uses async-safe file I/O to avoid blocking the event loop.
     """
-    Generate speech from text using OpenAI TTS API.
-    Saves an MP3 file to output_path and returns the Path.
-    """
+    import logging
+    log = logging.getLogger(__name__)
+
     client = get_client()
     out = Path(output_path)
     out.parent.mkdir(parents=True, exist_ok=True)
 
-    response = await client.audio.speech.create(
-        model=model,
-        voice=voice,
-        input=text,
-    )
-    response.stream_to_file(str(out))
+    chunks = _split_tts_text(text.strip())
+    log.info("TTS: %d chars → %d chunk(s) → %s", len(text), len(chunks), out.name)
+
+    if len(chunks) == 1:
+        response = await client.audio.speech.create(
+            model=model, voice=voice, input=chunks[0],
+        )
+        # Write bytes via asyncio.to_thread so we don't block the event loop
+        data = response.read()
+        await asyncio.to_thread(out.write_bytes, data)
+        return out
+
+    # Multiple chunks → generate each, then concatenate the raw MP3 bytes
+    parts: list[bytes] = []
+    for i, chunk in enumerate(chunks):
+        log.info("TTS chunk %d/%d (%d chars)", i + 1, len(chunks), len(chunk))
+        response = await client.audio.speech.create(
+            model=model, voice=voice, input=chunk,
+        )
+        parts.append(response.read())
+
+    combined = b"".join(parts)
+    await asyncio.to_thread(out.write_bytes, combined)
     return out

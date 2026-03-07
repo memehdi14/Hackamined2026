@@ -334,6 +334,7 @@ export type ManuscriptPipelineStatus =
   | "scenes"
   | "visuals"
   | "generating"
+  | "fast-tracking"
   | "finalizing"
   | "complete"
   | "error";

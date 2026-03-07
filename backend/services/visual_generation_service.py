@@ -4,6 +4,7 @@ Generates PIL-based scene images + TTS audio + assembles video from manuscript p
 Ported from reference project's VisualAgent / RenderAgent pattern.
 """
 from __future__ import annotations
+import asyncio
 import os
 import re
 import textwrap
@@ -154,6 +155,24 @@ async def generate_manuscript_video(
     from services.openai_service import generate_tts
     from services.auto_process_service import _set_status
 
+    try:
+        return await _generate_manuscript_video_inner(project_id, voice)
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
+        _set_status(project_id, "error", f"Video generation failed: {e}")
+        return None
+
+
+async def _generate_manuscript_video_inner(
+    project_id: str,
+    voice: str = "alloy",
+) -> Optional[str]:
+    from services.manuscript_service import load_pipeline, pipeline_exists
+    from services.timeline_service import load_timeline, save_timeline
+    from services.openai_service import generate_tts
+    from services.auto_process_service import _set_status
+
     if not pipeline_exists(project_id):
         return None
 
@@ -172,14 +191,16 @@ async def generate_manuscript_video(
     scene_data = []
     colors = ["accent", "accent2", "accent3"]
     for i, scene in enumerate(timeline.scenes):
-        img_path = generate_scene_image(
-            scene_index=i,
-            heading=scene.label,
-            narration_script=scene.narration_script or "",
-            key_point=_extract_key_point(scene),
-            output_dir=output_dir,
-            scene_id=scene.scene_id,
-            color_accent=colors[i % len(colors)],
+        # PIL rendering is CPU-bound; run in a worker thread to keep API responsive.
+        img_path = await asyncio.to_thread(
+            generate_scene_image,
+            i,
+            scene.label,
+            scene.narration_script or "",
+            _extract_key_point(scene),
+            output_dir,
+            scene.scene_id,
+            colors[i % len(colors)],
         )
         scene_data.append({
             "scene": scene,
@@ -189,25 +210,31 @@ async def generate_manuscript_video(
         })
 
     # ── Step 2: Generate TTS audio for each scene ────────────────────────────
+    import logging
+    log = logging.getLogger(__name__)
     _set_status(project_id, "processing", "Generating narration audio…")
-    for sd in scene_data:
+    for idx, sd in enumerate(scene_data):
         script = sd["scene"].narration_script or ""
         if not script.strip():
             continue
         try:
             audio_path = str(Path(output_dir) / f"{sd['scene'].scene_id}_audio.mp3")
+            log.info("TTS scene %d/%d (%d chars)", idx + 1, len(scene_data), len(script))
             await generate_tts(
                 text=script,
                 output_path=audio_path,
                 voice=voice,
             )
             sd["audio_path"] = audio_path
-        except Exception:
-            pass  # Scene will use image duration without audio
+            log.info("TTS scene %d done: %s", idx + 1, audio_path)
+        except Exception as exc:
+            log.error("TTS scene %d FAILED: %s", idx + 1, exc, exc_info=True)
+            # Scene will use image duration without audio
 
     # ── Step 3: Assemble video with MoviePy ──────────────────────────────────
     _set_status(project_id, "processing", "Assembling video…")
-    video_path = _assemble_video(project_id, scene_data, output_dir)
+    # MoviePy encode is blocking/CPU-heavy; move it off the event loop.
+    video_path = await asyncio.to_thread(_assemble_video, project_id, scene_data, output_dir)
 
     if video_path:
         # Update timeline with generated paths
@@ -240,6 +267,8 @@ async def generate_manuscript_video(
                 source_file=video_path,
                 source_start=scene.start_time,
                 source_end=scene.end_time,
+                timeline_start=scene.start_time,
+                timeline_end=scene.end_time,
             )]
 
         # Store the generated video path in metadata
@@ -285,24 +314,16 @@ def _assemble_video(
     output_dir: str,
 ) -> Optional[str]:
     """
-    Assemble scene images + TTS audio into a single MP4 using MoviePy.
+    Assemble scene images + TTS audio into a single MP4 using MoviePy 2.x.
     Returns the output video path, or None on failure.
     """
     try:
-        from moviepy.editor import (
+        from moviepy import (
             ImageClip, AudioFileClip, ColorClip,
-            concatenate_videoclips, CompositeAudioClip,
+            concatenate_videoclips, vfx,
         )
     except ImportError:
-        try:
-            from moviepy import (
-                ImageClip, AudioFileClip, ColorClip,
-                concatenate_videoclips,
-            )
-        except ImportError:
-            return None
-
-    import numpy as np
+        return None
 
     clips = []
     W, H = RESOLUTION
@@ -313,13 +334,18 @@ def _assemble_video(
         duration = sd["duration"]
 
         if not img_path or not os.path.exists(img_path):
-            clip = ColorClip(size=(W, H), color=[10, 11, 15], duration=duration)
+            clip = ColorClip(size=(W, H), color=(10, 11, 15), duration=duration)
         else:
             # Resize image to exact resolution
-            pil_img = Image.open(img_path).resize((W, H), Image.LANCZOS)
+            with Image.open(img_path) as original:
+                pil_img = original.resize((W, H), Image.LANCZOS)
             resized_path = os.path.join(output_dir, f"_tmp_{sd['scene'].scene_id}_resized.png")
             pil_img.save(resized_path)
-            clip = ImageClip(resized_path).set_duration(duration)
+            try:
+                pil_img.close()
+            except Exception:
+                pass
+            clip = ImageClip(resized_path, duration=duration)
 
         # Attach audio if available
         if audio_path and os.path.exists(audio_path):
@@ -328,17 +354,14 @@ def _assemble_video(
                 # Use audio duration as scene duration
                 actual_duration = audio.duration
                 sd["duration"] = actual_duration
-                # Update timeline scene times
-                clip = clip.set_duration(actual_duration)
-                clip = clip.set_audio(audio)
+                clip = clip.with_duration(actual_duration)
+                clip = clip.with_audio(audio)
             except Exception:
                 pass
 
-        # Apply simple fade
+        # Apply simple fade effects (MoviePy 2.x API)
         try:
-            from moviepy.video.fx.all import fadein, fadeout
-            clip = fadein(clip, 0.3)
-            clip = fadeout(clip, 0.3)
+            clip = clip.with_effects([vfx.FadeIn(0.3), vfx.FadeOut(0.3)])
         except Exception:
             pass
 
@@ -360,17 +383,28 @@ def _assemble_video(
             sd["scene"].duration = sd["duration"]
             cursor += sd["duration"]
 
-        final.write_videofile(
-            output_path,
-            fps=24,
-            codec="libx264",
-            audio_codec="aac",
-            bitrate="6000k",
-            audio_bitrate="192k",
-            ffmpeg_params=["-crf", "20", "-preset", "fast"],
-            logger=None,
-        )
-    except Exception:
+        # Use a dedicated temp audio file path so we can handle Windows file-lock
+        temp_audiofile = os.path.join(output_dir, "_temp_audio_mpy.mp4")
+        try:
+            final.write_videofile(
+                output_path,
+                fps=24,
+                codec="libx264",
+                audio_codec="aac",
+                bitrate="6000k",
+                audio_bitrate="192k",
+                ffmpeg_params=["-crf", "20", "-preset", "fast"],
+                logger=None,
+                temp_audiofile=temp_audiofile,
+            )
+        except PermissionError:
+            # MoviePy on Windows often fails to delete its temp audio file
+            # after encoding. The video itself is written fine — ignore this.
+            if not os.path.exists(output_path):
+                raise
+    except Exception as e:
+        import traceback
+        traceback.print_exc()
         return None
     finally:
         if final:
@@ -383,5 +417,12 @@ def _assemble_video(
                 c.close()
             except Exception:
                 pass
+        # Clean up temp audio file (may fail on Windows due to file locks)
+        try:
+            temp_audiofile_path = os.path.join(output_dir, "_temp_audio_mpy.mp4")
+            if os.path.exists(temp_audiofile_path):
+                os.remove(temp_audiofile_path)
+        except OSError:
+            pass
 
     return output_path if os.path.exists(output_path) else None

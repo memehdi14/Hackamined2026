@@ -5,6 +5,8 @@ Rule: Timeline Agent is the ONLY component that writes to timeline.json.
 from __future__ import annotations
 import json
 import shutil
+import tempfile
+import time
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import List, Optional
@@ -19,6 +21,64 @@ def _timeline_path(project_id: str) -> Path:
 
 def _snapshot_path(project_id: str, version: int) -> Path:
     return settings.PROJECTS_DIR / project_id / f"timeline_v{version}.json"
+
+
+def _read_json_with_retry(path: Path, retries: int = 3, delay_s: float = 0.04) -> dict:
+    """
+    Read JSON with a short retry window to tolerate transient partial reads
+    while another process is atomically swapping timeline files.
+    """
+    last_err: Optional[Exception] = None
+    for i in range(retries):
+        try:
+            with open(path, "r", encoding="utf-8") as f:
+                return json.load(f)
+        except json.JSONDecodeError as e:
+            last_err = e
+            if i < retries - 1:
+                time.sleep(delay_s)
+                continue
+            raise
+        except OSError as e:
+            last_err = e
+            if i < retries - 1:
+                time.sleep(delay_s)
+                continue
+            raise
+    if last_err:
+        raise last_err
+    raise RuntimeError(f"Failed to read JSON: {path}")
+
+
+def _atomic_write_json(path: Path, payload: dict, replace_retries: int = 6, replace_delay_s: float = 0.02) -> None:
+    """Write JSON atomically via temp file + replace."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=f".{path.stem}.", suffix=".tmp", dir=str(path.parent))
+    tmp_path = Path(tmp_name)
+    try:
+        with open(fd, "w", encoding="utf-8") as f:
+            json.dump(payload, f, indent=2, default=str)
+            f.flush()
+        last_err: Optional[Exception] = None
+        for i in range(replace_retries):
+            try:
+                tmp_path.replace(path)
+                last_err = None
+                break
+            except PermissionError as e:
+                last_err = e
+                if i < replace_retries - 1:
+                    time.sleep(replace_delay_s)
+                    continue
+                raise
+        if last_err:
+            raise last_err
+    finally:
+        if tmp_path.exists():
+            try:
+                tmp_path.unlink()
+            except OSError:
+                pass
 
 
 def create_timeline(project_id: str, source_document: str, project_name: str = "Untitled Project") -> Timeline:
@@ -97,25 +157,21 @@ def load_timeline(project_id: str) -> Timeline:
     path = _timeline_path(project_id)
     if not path.exists():
         raise FileNotFoundError(f"Timeline not found for project: {project_id}")
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = _read_json_with_retry(path)
     return Timeline.model_validate(data)
 
 
 def save_timeline(project_id: str, timeline: Timeline) -> None:
     """Persist timeline to disk. Only call from Timeline Agent."""
     path = _timeline_path(project_id)
-    path.parent.mkdir(parents=True, exist_ok=True)
     timeline.updated_at = datetime.now(timezone.utc).isoformat()
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(timeline.model_dump(by_alias=False), f, indent=2, default=str)
+    _atomic_write_json(path, timeline.model_dump(by_alias=False))
 
 
 def save_version_snapshot(project_id: str, timeline: Timeline) -> None:
     """Save a versioned snapshot of the timeline."""
     path = _snapshot_path(project_id, timeline.version)
-    with open(path, "w", encoding="utf-8") as f:
-        json.dump(timeline.model_dump(by_alias=False), f, indent=2, default=str)
+    _atomic_write_json(path, timeline.model_dump(by_alias=False))
 
 
 def get_version(project_id: str, version: int) -> Timeline:
@@ -123,8 +179,7 @@ def get_version(project_id: str, version: int) -> Timeline:
     path = _snapshot_path(project_id, version)
     if not path.exists():
         raise FileNotFoundError(f"Version snapshot not found: v{version} for project {project_id}")
-    with open(path, "r", encoding="utf-8") as f:
-        data = json.load(f)
+    data = _read_json_with_retry(path)
     return Timeline.model_validate(data)
 
 

@@ -178,10 +178,7 @@ async def generate_narration(body: GenerateNarrationRequest):
             if not source.exists():
                 continue
             try:
-                try:
-                    from moviepy.editor import VideoFileClip  # type: ignore[import-not-found]
-                except Exception:
-                    from moviepy import VideoFileClip  # type: ignore[import-not-found]
+                from moviepy import VideoFileClip  # type: ignore[import-not-found]
                 from PIL import Image
 
                 with VideoFileClip(str(source)) as video:
@@ -378,10 +375,7 @@ async def detect_content(body: DetectContentRequest):
     out_dir.mkdir(parents=True, exist_ok=True)
 
     # Import once outside the loop — not per-clip
-    try:
-        from moviepy.editor import VideoFileClip
-    except Exception:
-        from moviepy import VideoFileClip
+    from moviepy import VideoFileClip
     from PIL import Image
 
     for clip_idx, clip in enumerate(scene.clips or []):
@@ -422,6 +416,7 @@ async def detect_content(body: DetectContentRequest):
         "- type: 'text' | 'diagram' | 'logo' | 'object'\n"
         "- content: the actual text or description\n"
         "- position: approximate region ('top-left', 'center', 'bottom', etc.)\n"
+        "- bbox: normalized rectangle for the primary occurrence as {x,y,width,height} in range 0..1\n"
         "- confidence: 0.0 to 1.0\n"
         "- editable: true if this could realistically be replaced/edited in a video editor\n"
         "- suggestion: a brief note on what could be done (e.g., 'Replace with your brand logo')\n\n"
@@ -437,6 +432,41 @@ async def detect_content(body: DetectContentRequest):
         detections = result.get("detections", [])
     except Exception as e:
         raise HTTPException(status_code=500, detail=f"Vision analysis failed: {e}")
+
+    # Persist detected elements to timeline so replace_element commands can reference them
+    from models.timeline import DetectedElement
+    scene.detected_elements = []
+
+    def _norm01(v):
+        try:
+            fv = float(v)
+            return max(0.0, min(1.0, fv))
+        except Exception:
+            return None
+
+    for d in detections:
+        bbox = d.get("bbox") if isinstance(d, dict) else None
+        bx = by = bw = bh = None
+        if isinstance(bbox, dict):
+            bx = _norm01(bbox.get("x"))
+            by = _norm01(bbox.get("y"))
+            bw = _norm01(bbox.get("width"))
+            bh = _norm01(bbox.get("height"))
+        elem = DetectedElement(
+            element_type=d.get("type", "object"),
+            content=d.get("content", ""),
+            original_content=d.get("content", ""),
+            position=d.get("position", "center"),
+            bbox_x=bx,
+            bbox_y=by,
+            bbox_width=bw,
+            bbox_height=bh,
+            confidence=float(d.get("confidence", 0.5)),
+            editable=bool(d.get("editable", True)),
+            suggestion=d.get("suggestion", ""),
+        )
+        scene.detected_elements.append(elem)
+    save_timeline(body.project_id, timeline)
 
     return {
         "success": True,

@@ -51,6 +51,8 @@ async def run_preview(task_id: str) -> None:
     scene_ids = task["scene_ids"]
     full_preview = task["full_preview"]
 
+    scene_clips = []
+    final = None
     try:
         timeline = load_timeline(project_id)
         version = timeline.version
@@ -65,7 +67,6 @@ async def run_preview(task_id: str) -> None:
 
         resolution = (settings.PREVIEW_WIDTH, settings.PREVIEW_HEIGHT)
 
-        scene_clips = []
         total = len(scenes)
         for i, scene in enumerate(scenes):
             clip = build_base_clip(scene, resolution)
@@ -81,7 +82,7 @@ async def run_preview(task_id: str) -> None:
         final = add_watermark(final, "PREVIEW")
 
         # Resize to preview resolution
-        final = final.resize(resolution)
+        final = final.resized(resolution)
 
         out_dir = settings.PREVIEWS_DIR / project_id
         out_dir.mkdir(parents=True, exist_ok=True)
@@ -105,3 +106,14 @@ async def run_preview(task_id: str) -> None:
     except Exception as e:
         _tasks[task_id]["status"] = "error"
         _tasks[task_id]["error_message"] = str(e)
+    finally:
+        if final is not None:
+            try:
+                final.close()
+            except Exception:
+                pass
+        for c in scene_clips:
+            try:
+                c.close()
+            except Exception:
+                pass
