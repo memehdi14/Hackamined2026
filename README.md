@@ -2,7 +2,7 @@
 
 # StoryHack — AI-Powered Agentic Video Editor
 
-<img src="assets/logos/team-vectorx.png" alt="Team VectorX" width="320" />
+[![Team VectorX](https://img.shields.io/badge/Team_VectorX-vectors_in_velocity-111827?style=for-the-badge&logo=dependabot&logoColor=22C55E)](https://github.com)
 
 ### *Transform manuscripts, PDFs & raw media into polished videos with AI*
 
@@ -412,11 +412,9 @@ StoryHack employs **13 specialized AI agents**, each with a focused responsibili
 ## Organizers and Sponsors
 
 <div align="center">
-  <img src="assets/logos/cactus-ai-solutions.png" alt="CACTUS AI Solutions" height="90" />
-  &nbsp;&nbsp;&nbsp;
-  <img src="assets/logos/binghamton-university.png" alt="Binghamton University" height="90" />
-  &nbsp;&nbsp;&nbsp;
-  <img src="assets/logos/nirma-university.png" alt="Nirma University" height="110" />
+  <img src="https://img.shields.io/badge/Organizer-CACTUS%20AI%20Solutions-E11D48?style=for-the-badge" alt="CACTUS AI Solutions" />
+  <img src="https://img.shields.io/badge/Organizer-Binghamton%20University-005A43?style=for-the-badge" alt="Binghamton University" />
+  <img src="https://img.shields.io/badge/Sponsor-Nirma%20University-8B5E3C?style=for-the-badge" alt="Nirma University" />
 </div>
 
 <p align="center">
@@ -455,7 +453,7 @@ Built by **Team VectorX** for **MinedHackathon 2026 — Track 1: CACTUS**
     <td align="center">
       <strong>Jay Pujara</strong><br/>
       <sub>Developer</sub><br/>
-      <a href="https://github.com/">
+      <a href="https://github.com/jay-pujara">
         <img src="https://img.shields.io/badge/GitHub-181717?style=flat-square&logo=github&logoColor=white" />
       </a>
       <a href="https://www.linkedin.com/in/jay-pujara-599ba8265/">
