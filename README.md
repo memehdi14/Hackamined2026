@@ -412,9 +412,9 @@ StoryHack employs **13 specialized AI agents**, each with a focused responsibili
 ## Organizers and Sponsors
 
 <div align="center">
-  <img src="https://img.shields.io/badge/Organizer-CACTUS%20AI%20Solutions-E11D48?style=for-the-badge" alt="CACTUS AI Solutions" />
-  <img src="https://img.shields.io/badge/Organizer-Binghamton%20University-005A43?style=for-the-badge" alt="Binghamton University" />
-  <img src="https://img.shields.io/badge/Sponsor-Nirma%20University-8B5E3C?style=for-the-badge" alt="Nirma University" />
+  <img src="https://img.shields.io/badge/Organizer-Nirma%20University-8B5E3C?style=for-the-badge" alt="Nirma University" />
+  <img src="https://img.shields.io/badge/Co--Organizer-Binghamton%20University-005A43?style=for-the-badge" alt="Binghamton University" />
+  <img src="https://img.shields.io/badge/Track%20Sponsor-CACTUS%20AI%20Solutions-E11D48?style=for-the-badge" alt="CACTUS AI Solutions" />
 </div>
 
 <p align="center">
